@@ -1,0 +1,52 @@
+name: build
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore src/AudioMixer/AudioMixer.csproj
+
+      - name: Build
+        run: dotnet build src/AudioMixer/AudioMixer.csproj -c Release --no-restore
+
+      - name: Publish
+        run: dotnet publish src/AudioMixer/AudioMixer.csproj -c Release --no-build -o publish
+
+      - name: Zip
+        shell: powershell
+        run: Compress-Archive -Path publish/* -DestinationPath AudioMixer-win-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AudioMixer-win-x64
+          path: AudioMixer-win-x64.zip
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: AudioMixer-win-x64
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: AudioMixer-win-x64.zip
