@@ -23,11 +23,21 @@ Example use case: audio from a monitor's speakers and desktop speakers is mixed 
 ## Build & run
 
 ```sh
+cd src/AudioMixer
 dotnet build -c Release
 dotnet run
 ```
 
-The executable is produced at `bin\Release\net10.0-windows\AudioMixer.exe`.
+The executable is produced at `src\AudioMixer\bin\Release\net10.0-windows\AudioMixer.exe`.
+
+## Repository layout
+
+```
+├── README.md
+├── .gitignore
+└── src/
+    └── AudioMixer/   # WPF application (all code)
+```
 
 ## How to use
 
