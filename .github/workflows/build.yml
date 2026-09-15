@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: [ master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ master ]
   workflow_dispatch:
@@ -50,3 +51,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: AudioMixer-win-x64.zip
+          generate_release_notes: true

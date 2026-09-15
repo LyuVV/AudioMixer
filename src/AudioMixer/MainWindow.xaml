@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:AudioMixer"
         Title="Audio Device Mixer"
         Icon="pack://application:,,,/icon-headphones.ico"
-        Width="920" Height="720" MinWidth="760" MinHeight="560"
+        Width="920" Height="720"
         WindowStartupLocation="CenterScreen"
         UseLayoutRounding="True" FontFamily="Segoe UI"
         Background="#1B1B1F" Foreground="#EDEDF2" TextElement.Foreground="#EDEDF2">
@@ -43,14 +43,15 @@
         </DataTemplate>
     </Window.Resources>
 
-    <Grid Margin="16">
+    <Grid Margin="16" Grid.IsSharedSizeScope="True">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition x:Name="PlaybackRow" Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition x:Name="CaptureRow" Height="*"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
@@ -72,7 +73,28 @@
 
         <Grid Grid.Row="1" Margin="0,14,0,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto" SharedSizeGroup="VolumeLabel"/>
+                <ColumnDefinition Width="240"/>
+                <ColumnDefinition Width="44"/>
+                <ColumnDefinition Width="90"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Computer volume:" VerticalAlignment="Center" Margin="0,0,12,0" FontSize="13"
+                       Foreground="{StaticResource TextBrush}"
+                       ToolTip="Volume of the Windows default playback device (Speakers) - the one shown in the system tray."/>
+            <Slider x:Name="SystemVolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="100"
+                    VerticalAlignment="Center" ValueChanged="SystemVolumeSlider_ValueChanged"/>
+            <TextBlock x:Name="SystemVolumePercent" Grid.Column="2" Text="&#x2013;" VerticalAlignment="Center"
+                       TextAlignment="Right" FontSize="12" Foreground="{StaticResource DimTextBrush}"/>
+            <Border Grid.Column="3" Height="8" CornerRadius="3" Background="{StaticResource TrackBrush}"
+                    VerticalAlignment="Center">
+                <Border x:Name="SystemMeterFill" Width="0" HorizontalAlignment="Left" CornerRadius="3"
+                        Background="{StaticResource MeterBrush}"/>
+            </Border>
+        </Grid>
+
+        <Grid Grid.Row="2" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" SharedSizeGroup="VolumeLabel"/>
                 <ColumnDefinition Width="240"/>
                 <ColumnDefinition Width="44"/>
                 <ColumnDefinition Width="90"/>
@@ -90,7 +112,9 @@
             </Border>
         </Grid>
 
-        <Grid Grid.Row="2" Margin="0,18,0,6">
+        <Grid x:Name="PlaybackHeader" Grid.Row="3" Margin="0,18,0,6" Background="Transparent"
+              Cursor="Hand" ToolTip="Click to collapse or expand"
+              MouseLeftButtonDown="SectionHeader_MouseLeftButtonDown">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="3"/>
                 <ColumnDefinition Width="Auto"/>
@@ -100,32 +124,41 @@
             <TextBlock Grid.Column="1" Text="Playback devices (loopback)" Style="{StaticResource SectionHeader}" Margin="8,0,0,0"/>
             <TextBlock Grid.Column="2" Text="captures whatever the device is playing" Foreground="{StaticResource DimTextBrush}"
                        FontSize="11.5" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="PlaybackChevron" Grid.Column="2" Text="&#x25BE;" Margin="10,0,0,0"
+                       HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="10"
+                       Foreground="{StaticResource DimTextBrush}"/>
         </Grid>
 
-        <Border Grid.Row="3" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
+        <Border x:Name="PlaybackPanel" Grid.Row="4" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
                 BorderThickness="1" CornerRadius="8" Padding="10,6,10,4">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl x:Name="RenderList" ItemTemplate="{StaticResource DeviceRowTemplate}"/>
             </ScrollViewer>
         </Border>
 
-        <Grid Grid.Row="4" x:Name="CaptureSection" Margin="0,16,0,6">
+        <Grid x:Name="CaptureSection" Grid.Row="5" Margin="0,16,0,6" Background="Transparent"
+              Cursor="Hand" ToolTip="Click to collapse or expand"
+              MouseLeftButtonDown="SectionHeader_MouseLeftButtonDown">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="3"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <Border CornerRadius="1.5" Background="{StaticResource AccentBrush}" Height="15" VerticalAlignment="Center"/>
             <TextBlock Grid.Column="1" Text="Microphones and inputs (capture)" Style="{StaticResource SectionHeader}" Margin="8,0,0,0"/>
+            <TextBlock x:Name="CaptureChevron" Grid.Column="2" Text="&#x25BE;" Margin="10,0,0,0"
+                       HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="10"
+                       Foreground="{StaticResource DimTextBrush}"/>
         </Grid>
 
-        <Border Grid.Row="5" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
+        <Border x:Name="CapturePanel" Grid.Row="6" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
                 BorderThickness="1" CornerRadius="8" Padding="10,6,10,4">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl x:Name="CaptureList" ItemTemplate="{StaticResource DeviceRowTemplate}"/>
             </ScrollViewer>
         </Border>
 
-        <Grid Grid.Row="6" Margin="0,14,0,0">
+        <Grid Grid.Row="7" Margin="0,14,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
@@ -140,7 +173,7 @@
                        Foreground="{StaticResource WarnBrush}" FontSize="11.5"/>
         </Grid>
 
-        <TextBlock Grid.Row="7" Margin="0,10,0,0" Foreground="{StaticResource DimTextBrush}" FontSize="11"
+        <TextBlock Grid.Row="8" Margin="0,10,0,0" Foreground="{StaticResource DimTextBrush}" FontSize="11"
                    TextWrapping="Wrap"
                    Text="Real-time mixing (latency &#x2248; 100-250 ms). A &quot;speaker / loopback&quot; input captures whatever that device is playing; do not pick the same device as both input and output - feedback will occur. Settings are saved automatically."/>
     </Grid>

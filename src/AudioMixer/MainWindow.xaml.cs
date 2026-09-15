@@ -1,6 +1,9 @@
 ﻿using System.Collections.ObjectModel;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using NAudio.CoreAudioApi;
@@ -18,17 +21,27 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<MMDevice> _outputDevices = new();
     private readonly Dictionary<string, MMDevice> _devicesById = new();
     private readonly DispatcherTimer _monitorTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private readonly DispatcherTimer _systemMeterTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private MixingEngine? _engine;
     private bool _running;
+    private bool _playbackExpanded = true;
+    private bool _captureExpanded = true;
+    private AudioEndpointVolume? _systemVolume;
+    private bool _syncingSystemVolume;
+    private MMDevice? _defaultRenderDevice;
 
     public MainWindow()
     {
         InitializeComponent();
+        var version = Assembly.GetExecutingAssembly().GetName().Version;
+        Title = $"Audio Device Mixer v{version?.Major}.{version?.Minor}.{version?.Build}";
         RenderList.ItemsSource = _renderRows;
         CaptureList.ItemsSource = _captureRows;
         OutputCombo.ItemsSource = _outputDevices;
         _monitorTimer.Tick += MonitorTick;
+        _systemMeterTimer.Tick += (_, _) => UpdateSystemMeter();
+        _systemMeterTimer.Start();
         _saveTimer.Tick += (_, _) => SaveSettingsNow();
         Closing += (_, _) => SaveSettingsNow();
         SourceInitialized += (_, _) => SetDarkTitleBar();
@@ -91,8 +104,20 @@ public partial class MainWindow : Window
                 AddRow(_captureRows, new DeviceRow(dev.ID, $"{dev.FriendlyName}  (microphone / input)", false));
             }
 
+            _defaultRenderDevice?.Dispose();
+            _defaultRenderDevice = null;
+            try
+            {
+                _defaultRenderDevice = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            }
+            catch
+            {
+            }
+
             OutputCombo.SelectedIndex = _outputDevices.Count > 0 ? 0 : -1;
+            LinkSystemVolume(_defaultRenderDevice);
             CaptureSection.Visibility = _captureRows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            ApplySectionState(CapturePanel, CaptureRow, CaptureChevron, _captureRows.Count > 0 && _captureExpanded);
 
             foreach (var row in AllRows())
                 row.SetLevelRaw(0);
@@ -103,10 +128,120 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ApplySectionState(FrameworkElement panel, RowDefinition row, TextBlock chevron, bool expanded)
+    {
+        panel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        row.Height = expanded ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        chevron.Text = expanded ? "▾" : "▸";
+    }
+
+    private void SectionHeader_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (ReferenceEquals(sender, PlaybackHeader))
+        {
+            _playbackExpanded = !_playbackExpanded;
+            ApplySectionState(PlaybackPanel, PlaybackRow, PlaybackChevron, _playbackExpanded);
+        }
+        else if (ReferenceEquals(sender, CaptureSection))
+        {
+            _captureExpanded = !_captureExpanded;
+            ApplySectionState(CapturePanel, CaptureRow, CaptureChevron, _captureExpanded);
+        }
+    }
+
+    private void LinkSystemVolume(MMDevice? device)
+    {
+        try
+        {
+            if (_systemVolume != null)
+            {
+                _systemVolume.OnVolumeNotification -= OnSystemVolumeNotification;
+                _systemVolume = null;
+            }
+
+            if (device == null)
+            {
+                _syncingSystemVolume = true;
+                SystemVolumeSlider.Value = 0;
+                _syncingSystemVolume = false;
+                SystemVolumePercent.Text = "\u2013";
+                SystemVolumeSlider.IsEnabled = false;
+                return;
+            }
+
+            var volume = device.AudioEndpointVolume;
+            _systemVolume = volume;
+            volume.OnVolumeNotification += OnSystemVolumeNotification;
+            SystemVolumeSlider.IsEnabled = true;
+            SetSystemVolume(volume.MasterVolumeLevelScalar * 100.0);
+        }
+        catch
+        {
+            _systemVolume = null;
+            _syncingSystemVolume = true;
+            SystemVolumeSlider.Value = 0;
+            _syncingSystemVolume = false;
+            SystemVolumePercent.Text = "\u2013";
+            SystemVolumeSlider.IsEnabled = false;
+        }
+    }
+
+    private void SetSystemVolume(double percent)
+    {
+        _syncingSystemVolume = true;
+        SystemVolumeSlider.Value = Math.Clamp(percent, 0, 100);
+        _syncingSystemVolume = false;
+        SystemVolumePercent.Text = ((int)Math.Round(percent)).ToString();
+    }
+
+    private void OnSystemVolumeNotification(AudioVolumeNotificationData data)
+        => Dispatcher.BeginInvoke(() =>
+        {
+            if (_systemVolume == null) return;
+            SetSystemVolume(data.MasterVolume * 100.0);
+        });
+
+    private void SystemVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (SystemVolumePercent != null)
+            SystemVolumePercent.Text = ((int)Math.Round(SystemVolumeSlider.Value)).ToString();
+        if (_syncingSystemVolume || _systemVolume == null) return;
+        try
+        {
+            _systemVolume.MasterVolumeLevelScalar = (float)(SystemVolumeSlider.Value / 100.0);
+        }
+        catch
+        {
+        }
+    }
+
+    private void UpdateSystemMeter()
+    {
+        float peak = 0f;
+        try
+        {
+            peak = _defaultRenderDevice?.AudioMeterInformation.MasterPeakValue ?? 0f;
+        }
+        catch
+        {
+        }
+        SystemMeterFill.Width = 90.0 * ToLogScale(Math.Clamp(peak, 0f, 1f));
+    }
+
+    private static double ToLogScale(double level)
+    {
+        if (level <= 0) return 0;
+        const double floorDb = -60.0;
+        double db = 20.0 * Math.Log10(level);
+        return Math.Clamp((db - floorDb) / -floorDb, 0.0, 1.0);
+    }
+
     private AppSettings BuildSettings() => new()
     {
         OutputDeviceId = (OutputCombo.SelectedItem as MMDevice)?.ID,
         MasterVolume = (int)Math.Round(MasterSlider.Value),
+        PlaybackExpanded = _playbackExpanded,
+        CaptureExpanded = _captureExpanded,
         Rows = AllRows().Select(r => new RowSettings(r.Id, r.IsEnabled, r.VolumePercent)).ToList(),
         Left = RestoreBounds.Left,
         Top = RestoreBounds.Top,
@@ -123,6 +258,11 @@ public partial class MainWindow : Window
 
         if (s.MasterVolume >= 0 && s.MasterVolume <= 100)
             MasterSlider.Value = s.MasterVolume;
+
+        _playbackExpanded = s.PlaybackExpanded;
+        _captureExpanded = s.CaptureExpanded;
+        ApplySectionState(PlaybackPanel, PlaybackRow, PlaybackChevron, _playbackExpanded);
+        ApplySectionState(CapturePanel, CaptureRow, CaptureChevron, _captureRows.Count > 0 && _captureExpanded);
 
         if (!string.IsNullOrEmpty(s.OutputDeviceId))
             OutputCombo.SelectedItem = _outputDevices.FirstOrDefault(d => d.ID == s.OutputDeviceId);
@@ -141,7 +281,7 @@ public partial class MainWindow : Window
             SystemParameters.VirtualScreenTop,
             SystemParameters.VirtualScreenWidth,
             SystemParameters.VirtualScreenHeight);
-        if (s.Width is >= 500 and <= 5000 && s.Height is >= 400 and <= 5000 && rect.IntersectsWith(screen))
+        if (s.Width is > 0 && s.Height is > 0 && rect.IntersectsWith(screen))
         {
             Left = s.Left!.Value;
             Top = s.Top!.Value;
@@ -160,7 +300,7 @@ public partial class MainWindow : Window
         foreach (var row in AllRows())
             row.NotifyLevelChanged();
 
-        MasterMeterFill.Width = 90.0 * _engine.MasterPeak;
+        MasterMeterFill.Width = 90.0 * MeterWidthConverter.ScaleLevel(_engine.MasterPeak);
 
         var gaps = AllRows()
             .Where(r => r.StarvedBlocks > 0)
@@ -317,6 +457,14 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _systemMeterTimer.Stop();
+        if (_systemVolume != null)
+        {
+            _systemVolume.OnVolumeNotification -= OnSystemVolumeNotification;
+            _systemVolume = null;
+        }
+        _defaultRenderDevice?.Dispose();
+        _defaultRenderDevice = null;
         if (_running)
             StopMixing();
         base.OnClosed(e);

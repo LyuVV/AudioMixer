@@ -23,6 +23,8 @@ public sealed class AppSettings
 {
     public string? OutputDeviceId { get; set; }
     public int MasterVolume { get; set; } = 100;
+    public bool PlaybackExpanded { get; set; } = true;
+    public bool CaptureExpanded { get; set; } = true;
     public List<RowSettings> Rows { get; set; } = new();
     public double? Left { get; set; }
     public double? Top { get; set; }
