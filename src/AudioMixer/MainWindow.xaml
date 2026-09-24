@@ -67,8 +67,12 @@
             <ComboBox x:Name="OutputCombo" Grid.Column="1" DisplayMemberPath="FriendlyName"
                       VerticalAlignment="Center" SelectionChanged="OutputCombo_SelectionChanged"
                       Background="{StaticResource PanelBrush}" BorderBrush="#4A4A52"/>
-            <Button x:Name="RefreshButton" Grid.Column="2" Content="Refresh" Margin="10,0,0,0"
-                    Click="RefreshButton_Click"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="10,0,0,0">
+                <Button x:Name="VolumeMixerButton" Content="Volume Mixer" Click="VolumeMixerButton_Click"
+                        ToolTip="Open the system Volume Mixer"/>
+                <Button x:Name="RefreshButton" Content="Refresh" Margin="10,0,0,0"
+                        Click="RefreshButton_Click"/>
+            </StackPanel>
         </Grid>
 
         <Grid Grid.Row="1" Margin="0,14,0,0">

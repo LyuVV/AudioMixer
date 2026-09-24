@@ -1,4 +1,5 @@
 ﻿using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -315,6 +316,25 @@ public partial class MainWindow : Window
         RefreshDevices();
         ApplySettings(settings);
         StatusText.Text = "Device list refreshed.";
+    }
+
+    private void VolumeMixerButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Environment.OSVersion.Version.Build >= 22000)
+            {
+                Process.Start(new ProcessStartInfo("ms-settings:apps-volume") { UseShellExecute = true });
+            }
+            else
+            {
+                Process.Start(new ProcessStartInfo("sndvol.exe") { UseShellExecute = true });
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not open Volume Mixer: {ex.Message}";
+        }
     }
 
     private void OutputCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
