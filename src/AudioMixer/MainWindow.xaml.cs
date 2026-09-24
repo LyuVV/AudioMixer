@@ -1,5 +1,6 @@
 ﻿using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -8,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using NAudio.CoreAudioApi;
+using NAudio.CoreAudioApi.Interfaces;
 using NAudio.MediaFoundation;
 
 namespace AudioMixer;
@@ -31,6 +33,10 @@ public partial class MainWindow : Window
     private AudioEndpointVolume? _systemVolume;
     private bool _syncingSystemVolume;
     private MMDevice? _defaultRenderDevice;
+    private readonly ObservableCollection<AppSessionRow> _appRows = new();
+    private readonly Dictionary<uint, AppSessionRow> _appRowByPid = new();
+    private readonly ObservableCollection<OutputDeviceOption> _appOutputDevices = new();
+    private readonly DispatcherTimer _appsRefreshTimer = new() { Interval = TimeSpan.FromMilliseconds(2000) };
 
     public MainWindow()
     {
@@ -40,6 +46,11 @@ public partial class MainWindow : Window
         RenderList.ItemsSource = _renderRows;
         CaptureList.ItemsSource = _captureRows;
         OutputCombo.ItemsSource = _outputDevices;
+        AppList.ItemsSource = _appRows;
+        _appsRefreshTimer.Tick += (_, _) => RefreshAppsTab();
+        AppRoutingSupport.Text = PerAppAudioRouting.IsSupported
+            ? "Per-app output device routing is available."
+            : "Per-app output device routing is not supported on this Windows build.";
         _monitorTimer.Tick += MonitorTick;
         _systemMeterTimer.Tick += (_, _) => UpdateSystemMeter();
         _systemMeterTimer.Start();
@@ -475,8 +486,319 @@ public partial class MainWindow : Window
         ScheduleSave();
     }
 
+    private void MainTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, MainTabs))
+            return;
+
+        if (MainTabs.SelectedIndex == 1)
+        {
+            RefreshAppsTab();
+            _appsRefreshTimer.Start();
+        }
+        else
+        {
+            _appsRefreshTimer.Stop();
+        }
+    }
+
+    private void AppsRefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshAppsTab();
+    }
+
+    private void AppDeviceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox combo || combo.DataContext is not AppSessionRow row) return;
+        if (row.ApplyingDeviceChange || row.SelectedDevice == null) return;
+
+        string deviceId = row.SelectedDevice.Id;
+        if (PerAppAudioRouting.SetDefaultForApp(row.ProcessId, deviceId))
+        {
+            row.OverrideDeviceId = deviceId;
+            AppStatusText.Text = $"\"{row.DisplayName}\" output set to "
+                               + (deviceId.Length == 0 ? "System default" : row.SelectedDevice.Name) + ".";
+        }
+        else
+        {
+            AppStatusText.Text = "Could not change the app output device.";
+        }
+    }
+
+    private List<(uint Pid, AudioSessionControl Control)> EnumerateAppSessions()
+    {
+        var result = new List<(uint, AudioSessionControl)>();
+        List<MMDevice> devices;
+        try
+        {
+            devices = _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).ToList();
+        }
+        catch
+        {
+            return result;
+        }
+
+        foreach (var device in devices)
+        {
+            try
+            {
+                var manager = device.AudioSessionManager;
+                try
+                {
+                    manager.RefreshSessions();
+                    var sessions = manager.Sessions;
+                    for (int i = 0; i < sessions.Count; i++)
+                    {
+                        AudioSessionControl ctrl;
+                        try
+                        {
+                            ctrl = sessions[i];
+                        }
+                        catch
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            if (ctrl.State == AudioSessionState.AudioSessionStateExpired)
+                            {
+                                ctrl.Dispose();
+                                continue;
+                            }
+                            if (ctrl.IsSystemSoundsSession)
+                            {
+                                ctrl.Dispose();
+                                continue;
+                            }
+
+                            uint pid;
+                            try
+                            {
+                                pid = ctrl.GetProcessID;
+                            }
+                            catch
+                            {
+                                ctrl.Dispose();
+                                continue;
+                            }
+                            if (pid == 0)
+                            {
+                                ctrl.Dispose();
+                                continue;
+                            }
+
+                            result.Add((pid, ctrl));
+                        }
+                        catch
+                        {
+                            try { ctrl.Dispose(); } catch { }
+                        }
+                    }
+                }
+                finally
+                {
+                    manager.Dispose();
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                try { device.Dispose(); } catch { }
+            }
+        }
+        return result;
+    }
+
+    private void RefreshOutputDeviceOptions()
+    {
+        foreach (var row in _appRows)
+            row.ApplyingDeviceChange = true;
+        try
+        {
+            string defaultId = "";
+            try
+            {
+                defaultId = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).ID;
+            }
+            catch
+            {
+            }
+
+            var byId = new Dictionary<string, OutputDeviceOption>(StringComparer.OrdinalIgnoreCase);
+            _appOutputDevices.Clear();
+            _appOutputDevices.Add(OutputDeviceOption.SystemDefault);
+
+            foreach (var dev in _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            {
+                string name = string.Equals(dev.ID, defaultId, StringComparison.OrdinalIgnoreCase)
+                    ? $"{dev.FriendlyName} (default)"
+                    : dev.FriendlyName;
+                var option = new OutputDeviceOption(dev.ID, name);
+                byId[dev.ID] = option;
+                _appOutputDevices.Add(option);
+            }
+
+            foreach (var row in _appRows)
+            {
+                row.SelectedDevice = byId.TryGetValue(row.OverrideDeviceId, out var match)
+                    ? match
+                    : OutputDeviceOption.SystemDefault;
+            }
+        }
+        finally
+        {
+            foreach (var row in _appRows)
+                row.ApplyingDeviceChange = false;
+        }
+    }
+
+    private bool _refreshingApps;
+
+    private void RefreshAppsTab()
+    {
+        if (_refreshingApps)
+            return;
+        _refreshingApps = true;
+        try
+        {
+            RefreshOutputDeviceOptions();
+
+            var sessions = EnumerateAppSessions();
+            var seen = new HashSet<uint>();
+
+            foreach (var (pid, ctrl) in sessions)
+            {
+                bool firstForPid = seen.Add(pid);
+                try
+                {
+                    if (_appRowByPid.TryGetValue(pid, out var existing))
+                    {
+                        if (firstForPid)
+                        {
+                            existing.Volume = ctrl.SimpleAudioVolume;
+                            existing.BeginSync();
+                            try
+                            {
+                                var vol = ctrl.SimpleAudioVolume?.Volume;
+                                if (vol.HasValue)
+                                    existing.VolumePercent = (int)Math.Round(vol.Value * 100);
+                                if (ctrl.SimpleAudioVolume is { } simpleVolume)
+                                    existing.IsMuted = simpleVolume.Mute;
+                            }
+                            finally
+                            {
+                                existing.EndSync();
+                            }
+                        }
+                        ctrl.Dispose();
+                    }
+                    else
+                    {
+                        var row = CreateAppRow(pid, ctrl);
+                        _appRows.Add(row);
+                        _appRowByPid[pid] = row;
+                    }
+                }
+                catch
+                {
+                    try { ctrl.Dispose(); } catch { }
+                }
+            }
+
+            foreach (var pid in _appRowByPid.Keys.ToList())
+            {
+                if (seen.Contains(pid)) continue;
+                if (!IsProcessAlive(pid))
+                {
+                    if (_appRowByPid.Remove(pid, out var removed))
+                        _appRows.Remove(removed);
+                }
+            }
+
+            if (_appRows.Count == 0)
+                AppStatusText.Text = "No applications are currently playing audio.";
+            else if (string.IsNullOrEmpty(AppStatusText.Text))
+                AppStatusText.Text = $"{_appRows.Count} active application(s). Pick an output device per app to route its sound.";
+        }
+        catch (Exception ex)
+        {
+            AppStatusText.Text = $"Apps refresh error: {ex.Message}";
+        }
+        finally
+        {
+            _refreshingApps = false;
+        }
+    }
+
+    private AppSessionRow CreateAppRow(uint pid, AudioSessionControl ctrl)
+    {
+        string exePath = "";
+        string name = "";
+        try
+        {
+            using var process = Process.GetProcessById((int)pid);
+            try { exePath = process.MainModule?.FileName ?? ""; } catch { }
+            name = Path.GetFileNameWithoutExtension(exePath);
+            if (string.IsNullOrEmpty(name)) name = process.ProcessName;
+        }
+        catch
+        {
+        }
+        if (string.IsNullOrEmpty(name))
+        {
+            try { name = ctrl.DisplayName; } catch { }
+        }
+        if (string.IsNullOrEmpty(name)) name = $"PID {pid}";
+
+        var row = new AppSessionRow(pid, name, AppIcon.FromExecutable(exePath))
+        {
+            Volume = ctrl.SimpleAudioVolume,
+            Devices = _appOutputDevices,
+            OverrideDeviceId = PerAppAudioRouting.GetDefaultForApp(pid) ?? ""
+        };
+
+        row.BeginSync();
+        try
+        {
+            var vol = ctrl.SimpleAudioVolume?.Volume;
+            if (vol.HasValue)
+                row.VolumePercent = (int)Math.Round(vol.Value * 100);
+            if (ctrl.SimpleAudioVolume is { } simpleVolume)
+                row.IsMuted = simpleVolume.Mute;
+        }
+        finally
+        {
+            row.EndSync();
+        }
+
+        row.ApplyingDeviceChange = true;
+        row.SelectedDevice = _appOutputDevices.FirstOrDefault(o => string.Equals(o.Id, row.OverrideDeviceId, StringComparison.OrdinalIgnoreCase))
+                             ?? OutputDeviceOption.SystemDefault;
+        row.ApplyingDeviceChange = false;
+
+        ctrl.Dispose();
+        return row;
+    }
+
+    private static bool IsProcessAlive(uint pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById((int)pid);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     protected override void OnClosed(EventArgs e)
     {
+        _appsRefreshTimer.Stop();
         _systemMeterTimer.Stop();
         if (_systemVolume != null)
         {
