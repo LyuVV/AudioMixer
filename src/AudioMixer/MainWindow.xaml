@@ -41,9 +41,45 @@
                 </Grid>
             </Border>
         </DataTemplate>
+    <DataTemplate x:Key="AppRowTemplate">
+            <Border BorderBrush="#26262D" BorderThickness="0,0,0,1" Padding="2,6,2,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="24"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="150"/>
+                        <ColumnDefinition Width="40"/>
+                        <ColumnDefinition Width="190"/>
+                    </Grid.ColumnDefinitions>
+                    <CheckBox IsChecked="{Binding IsMuted, Mode=TwoWay}" VerticalAlignment="Center"
+                              ToolTip="Mute this application"/>
+                    <Image Grid.Column="1" Source="{Binding Icon}" Width="20" Height="20" Stretch="Uniform"
+                           Margin="6,0,6,0" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" FontSize="13"
+                                   Foreground="{StaticResource TextBrush}"/>
+                        <TextBlock Text="{Binding ProcessId, StringFormat=PID {0}}" Foreground="{StaticResource DimTextBrush}"
+                                   FontSize="10.5"/>
+                    </StackPanel>
+                    <Slider Grid.Column="3" Minimum="0" Maximum="100"
+                            Value="{Binding VolumePercent, Mode=TwoWay}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="4" Text="{Binding VolumePercent}" VerticalAlignment="Center"
+                               TextAlignment="Right" FontSize="12" Foreground="{StaticResource DimTextBrush}"/>
+                    <ComboBox Grid.Column="5" Margin="10,0,0,0" VerticalAlignment="Center"
+                              ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
+                              DisplayMemberPath="Name" SelectionChanged="AppDeviceCombo_SelectionChanged"/>
+                </Grid>
+            </Border>
+        </DataTemplate>
     </Window.Resources>
 
-    <Grid Margin="16" Grid.IsSharedSizeScope="True">
+    <TabControl x:Name="MainTabs" SelectionChanged="MainTabs_SelectionChanged">
+        <TabItem>
+            <TabItem.Header>
+                <TextBlock Style="{StaticResource TabHeaderText}" Text="Mixer"/>
+            </TabItem.Header>
+            <Grid Margin="16" Grid.IsSharedSizeScope="True">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -176,5 +212,41 @@
         <TextBlock Grid.Row="8" Margin="0,10,0,0" Foreground="{StaticResource DimTextBrush}" FontSize="11"
                    TextWrapping="Wrap"
                    Text="Real-time mixing (latency &#x2248; 100-250 ms). A &quot;speaker / loopback&quot; input captures whatever that device is playing; do not pick the same device as both input and output - feedback will occur. Settings are saved automatically."/>
-    </Grid>
+            </Grid>
+        </TabItem>
+
+        <TabItem>
+            <TabItem.Header>
+                <TextBlock Style="{StaticResource TabHeaderText}" Text="Apps"/>
+            </TabItem.Header>
+            <Grid Margin="16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Per-application volume, mute and output device (like the system Volume Mixer)." 
+                               VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource TextBrush}"/>
+                    <TextBlock x:Name="AppRoutingSupport" Grid.Column="1" VerticalAlignment="Center"
+                               Margin="10,0,0,0" FontSize="11.5" Foreground="{StaticResource DimTextBrush}"/>
+                    <Button x:Name="AppsRefreshButton" Grid.Column="2" Content="Refresh" Margin="10,0,0,0"
+                            Click="AppsRefreshButton_Click"/>
+                </Grid>
+                <TextBlock x:Name="AppStatusText" Grid.Row="1" Margin="0,8,0,8" TextWrapping="Wrap"
+                           Foreground="{StaticResource DimTextBrush}"/>
+                <Border Grid.Row="2" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="10,6,10,4">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl x:Name="AppList" ItemTemplate="{StaticResource AppRowTemplate}"/>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+        </TabItem>
+    </TabControl>
 </Window>
