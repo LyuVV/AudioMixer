@@ -64,3 +64,10 @@ The executable is produced at `src\AudioMixer\bin\Release\net10.0-windows\AudioM
 - A device checked as an input cannot be picked as the output — it is hidden from "Output (play to)" to avoid a feedback loop.
 - If you can hear the source devices directly while mixing, the direct sound and its delayed copy will overlap (comb/flanger effect). Mute the source speakers if you want to hear only the mix.
 - Windows audio enhancements on capture devices can add jitter; disable them in *Sound settings → Device properties → Enhancements* if gaps appear.
+
+## License
+
+Released under the [MIT License](LICENSE).
+
+The application icon (`src/AudioMixer/icon-headphones.ico`) is original artwork created for this project.
+The app depends on [NAudio](https://github.com/naudio/NAudio), which is also licensed under the MIT License.
