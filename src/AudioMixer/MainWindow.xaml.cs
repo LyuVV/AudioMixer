@@ -21,8 +21,13 @@ public partial class MainWindow : Window
     private readonly MMDeviceEnumerator _enumerator = new();
     private readonly ObservableCollection<DeviceRow> _renderRows = new();
     private readonly ObservableCollection<DeviceRow> _captureRows = new();
-    private readonly ObservableCollection<MMDevice> _outputDevices = new();
+    private readonly ObservableCollection<DeviceRow> _allDevices = new();
+    private readonly ObservableCollection<OutputDeviceOption> _outputDevices = new();
     private readonly Dictionary<string, MMDevice> _devicesById = new();
+    private string? _preferredOutputId;
+    private string _defaultRenderId = "";
+    private bool _suppressDeviceSync;
+    private bool _suppressOutputListUpdate;
     private readonly DispatcherTimer _monitorTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly DispatcherTimer _systemMeterTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -45,8 +50,10 @@ public partial class MainWindow : Window
         Title = $"Audio Device Mixer v{version?.Major}.{version?.Minor}.{version?.Build}";
         RenderList.ItemsSource = _renderRows;
         CaptureList.ItemsSource = _captureRows;
+        DeviceEditList.ItemsSource = _allDevices;
         OutputCombo.ItemsSource = _outputDevices;
         AppList.ItemsSource = _appRows;
+        DragReorderBehavior.ItemsReordered += OnItemsReordered;
         _appsRefreshTimer.Tick += (_, _) => RefreshAppsTab();
         AppRoutingSupport.Text = PerAppAudioRouting.IsSupported
             ? "Per-app output device routing is available."
@@ -75,7 +82,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private IEnumerable<DeviceRow> AllRows() => _renderRows.Concat(_captureRows);
+    private IEnumerable<DeviceRow> AllRows() => _allDevices;
 
     private void ScheduleSave()
     {
@@ -87,33 +94,124 @@ public partial class MainWindow : Window
     {
         row.PropertyChanged += (s, e) =>
         {
+            if ((e.PropertyName is nameof(DeviceRow.IsEnabled) or nameof(DeviceRow.Label)) && !_suppressDeviceSync)
+                SyncDeviceDependentLists();
             if (e.PropertyName != nameof(DeviceRow.Level))
                 ScheduleSave();
         };
         list.Add(row);
+        _allDevices.Add(row);
         return row;
+    }
+
+    private void SyncDeviceDependentLists()
+    {
+        RebuildOutputDevices();
+        RefreshAppOutputNames();
+    }
+
+    private bool _syncingOrder;
+
+    private void OnItemsReordered(object? sender, ItemsControl itemsControl)
+    {
+        if (_syncingOrder) return;
+        _syncingOrder = true;
+        try
+        {
+            if (ReferenceEquals(itemsControl, DeviceEditList))
+            {
+                _renderRows.Clear();
+                _captureRows.Clear();
+                foreach (var row in _allDevices)
+                    (row.IsRender ? _renderRows : _captureRows).Add(row);
+            }
+            else
+            {
+                _allDevices.Clear();
+                foreach (var row in _renderRows) _allDevices.Add(row);
+                foreach (var row in _captureRows) _allDevices.Add(row);
+            }
+            RebuildOutputDevices();
+            ScheduleSave();
+        }
+        finally
+        {
+            _syncingOrder = false;
+        }
+    }
+
+    private void CopyDeviceId_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.CommandParameter is not string id || string.IsNullOrEmpty(id)) return;
+        try
+        {
+            Clipboard.SetText(id);
+        }
+        catch
+        {
+        }
+    }
+
+    private void RebuildOutputDevices()
+    {
+        if (_suppressOutputListUpdate) return;
+        _suppressOutputListUpdate = true;
+        try
+        {
+            string? selectedId = _preferredOutputId ?? (OutputCombo.SelectedItem as OutputDeviceOption)?.Id;
+            _outputDevices.Clear();
+            foreach (var row in _renderRows)
+            {
+                if (row.IsEnabled || !_devicesById.ContainsKey(row.Id)) continue;
+                _outputDevices.Add(new OutputDeviceOption(row.Id, row.DisplayName));
+            }
+
+            var selected = !string.IsNullOrEmpty(selectedId)
+                ? _outputDevices.FirstOrDefault(o => string.Equals(o.Id, selectedId, StringComparison.OrdinalIgnoreCase))
+                : null;
+            OutputCombo.SelectedItem = selected ?? _outputDevices.FirstOrDefault();
+            _preferredOutputId = (OutputCombo.SelectedItem as OutputDeviceOption)?.Id;
+        }
+        finally
+        {
+            _suppressOutputListUpdate = false;
+        }
+    }
+
+    private void RefreshAppOutputNames()
+    {
+        foreach (var option in _appOutputDevices)
+        {
+            if (string.IsNullOrEmpty(option.Id)) continue;
+            var row = _allDevices.FirstOrDefault(r => r.Id == option.Id);
+            if (row == null) continue;
+            string suffix = string.Equals(option.Id, _defaultRenderId, StringComparison.OrdinalIgnoreCase)
+                ? " (default)"
+                : "";
+            option.SetName((string.IsNullOrWhiteSpace(row.Label) ? row.Name : row.Label) + suffix);
+        }
     }
 
     private void RefreshDevices()
     {
+        _suppressDeviceSync = true;
         try
         {
-            _outputDevices.Clear();
             _renderRows.Clear();
             _captureRows.Clear();
+            _allDevices.Clear();
             _devicesById.Clear();
 
             foreach (var dev in _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
             {
-                _outputDevices.Add(dev);
                 _devicesById[dev.ID] = dev;
-                AddRow(_renderRows, new DeviceRow(dev.ID, $"{dev.FriendlyName}  (speaker / loopback)", true));
+                AddRow(_renderRows, new DeviceRow(dev.ID, dev.FriendlyName, true));
             }
 
             foreach (var dev in _enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
             {
                 _devicesById[dev.ID] = dev;
-                AddRow(_captureRows, new DeviceRow(dev.ID, $"{dev.FriendlyName}  (microphone / input)", false));
+                AddRow(_captureRows, new DeviceRow(dev.ID, dev.FriendlyName, false));
             }
 
             _defaultRenderDevice?.Dispose();
@@ -125,8 +223,8 @@ public partial class MainWindow : Window
             catch
             {
             }
+            _defaultRenderId = _defaultRenderDevice?.ID ?? "";
 
-            OutputCombo.SelectedIndex = _outputDevices.Count > 0 ? 0 : -1;
             LinkSystemVolume(_defaultRenderDevice);
             CaptureSection.Visibility = _captureRows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             ApplySectionState(CapturePanel, CaptureRow, CaptureChevron, _captureRows.Count > 0 && _captureExpanded);
@@ -137,6 +235,12 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = $"Device enumeration error: {ex.Message}";
+        }
+        finally
+        {
+            _suppressDeviceSync = false;
+            RebuildOutputDevices();
+            RefreshAppOutputNames();
         }
     }
 
@@ -248,19 +352,64 @@ public partial class MainWindow : Window
         return Math.Clamp((db - floorDb) / -floorDb, 0.0, 1.0);
     }
 
-    private AppSettings BuildSettings() => new()
+    private DeviceRow? ResolveRow(RowSettings rs)
     {
-        OutputDeviceId = (OutputCombo.SelectedItem as MMDevice)?.ID,
-        MasterVolume = (int)Math.Round(MasterSlider.Value),
-        PlaybackExpanded = _playbackExpanded,
-        CaptureExpanded = _captureExpanded,
-        Rows = AllRows().Select(r => new RowSettings(r.Id, r.IsEnabled, r.VolumePercent)).ToList(),
-        Left = RestoreBounds.Left,
-        Top = RestoreBounds.Top,
-        Width = RestoreBounds.Width,
-        Height = RestoreBounds.Height,
-        WindowState = WindowState.ToString()
-    };
+        var match = _allDevices.FirstOrDefault(r => string.Equals(r.Id, rs.Id, StringComparison.OrdinalIgnoreCase));
+        if (match != null) return match;
+
+        string name = string.IsNullOrEmpty(rs.Name) ? rs.Label : rs.Name;
+        if (string.IsNullOrEmpty(name)) return null;
+        return _allDevices.FirstOrDefault(r =>
+            string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r.Label, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private string? ResolveOutputId(AppSettings s)
+    {
+        if (string.IsNullOrEmpty(s.OutputDeviceId)) return null;
+        if (_allDevices.Any(r => string.Equals(r.Id, s.OutputDeviceId, StringComparison.OrdinalIgnoreCase)))
+            return s.OutputDeviceId;
+        if (string.IsNullOrEmpty(s.OutputDeviceName)) return s.OutputDeviceId;
+        var match = _allDevices.FirstOrDefault(r => r.IsRender &&
+            string.Equals(r.Name, s.OutputDeviceName, StringComparison.OrdinalIgnoreCase));
+        return match?.Id ?? s.OutputDeviceId;
+    }
+
+    private void ApplySavedOrder(AppSettings s)
+    {
+        var ordered = s.Rows.Select(ResolveRow).Where(r => r != null).Cast<DeviceRow>().ToList();
+        var known = new HashSet<DeviceRow>(ordered);
+        ordered.AddRange(_allDevices.Where(r => !known.Contains(r)));
+
+        _allDevices.Clear();
+        _renderRows.Clear();
+        _captureRows.Clear();
+        foreach (var row in ordered)
+        {
+            _allDevices.Add(row);
+            (row.IsRender ? _renderRows : _captureRows).Add(row);
+        }
+    }
+
+    private AppSettings BuildSettings()
+    {
+        var output = _allDevices.FirstOrDefault(r =>
+            string.Equals(r.Id, _preferredOutputId, StringComparison.OrdinalIgnoreCase));
+        return new AppSettings
+        {
+            OutputDeviceId = _preferredOutputId,
+            OutputDeviceName = output?.Name,
+            MasterVolume = (int)Math.Round(MasterSlider.Value),
+            PlaybackExpanded = _playbackExpanded,
+            CaptureExpanded = _captureExpanded,
+            Rows = AllRows().Select(r => new RowSettings(r.Id, r.Name, r.IsEnabled, r.VolumePercent, r.Label)).ToList(),
+            Left = RestoreBounds.Left,
+            Top = RestoreBounds.Top,
+            Width = RestoreBounds.Width,
+            Height = RestoreBounds.Height,
+            WindowState = WindowState.ToString()
+        };
+    }
 
     private void SaveSettingsNow() => SettingsStore.Save(BuildSettings());
 
@@ -276,16 +425,26 @@ public partial class MainWindow : Window
         ApplySectionState(PlaybackPanel, PlaybackRow, PlaybackChevron, _playbackExpanded);
         ApplySectionState(CapturePanel, CaptureRow, CaptureChevron, _captureRows.Count > 0 && _captureExpanded);
 
-        if (!string.IsNullOrEmpty(s.OutputDeviceId))
-            OutputCombo.SelectedItem = _outputDevices.FirstOrDefault(d => d.ID == s.OutputDeviceId);
+        _preferredOutputId = ResolveOutputId(s);
 
-        foreach (var rs in s.Rows)
+        _suppressDeviceSync = true;
+        try
         {
-            var row = AllRows().FirstOrDefault(r => r.Id == rs.Id);
-            if (row == null) continue;
-            row.IsEnabled = rs.IsEnabled;
-            row.VolumePercent = rs.VolumePercent;
+            foreach (var rs in s.Rows)
+            {
+                var row = ResolveRow(rs);
+                if (row == null) continue;
+                row.Label = string.IsNullOrEmpty(rs.Label) ? row.Name : rs.Label;
+                row.IsEnabled = rs.IsEnabled;
+                row.VolumePercent = rs.VolumePercent;
+            }
         }
+        finally
+        {
+            _suppressDeviceSync = false;
+        }
+        ApplySavedOrder(s);
+        SyncDeviceDependentLists();
 
         var rect = new Rect(s.Left ?? 0, s.Top ?? 0, s.Width ?? 920, s.Height ?? 720);
         var screen = new Rect(
@@ -316,7 +475,7 @@ public partial class MainWindow : Window
 
         var gaps = AllRows()
             .Where(r => r.StarvedBlocks > 0)
-            .Select(r => $"{r.Name.Split(" (")[0]} {r.StarvedBlocks}");
+            .Select(r => $"{r.DisplayName} {r.StarvedBlocks}");
         string gapsText = gaps.Any() ? string.Join(" · ", gaps) : "none";
         UnderrunText.Text = $"Output underruns: {_engine.Underruns} · Input gaps: {gapsText}";
     }
@@ -349,7 +508,11 @@ public partial class MainWindow : Window
     }
 
     private void OutputCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
-        => ScheduleSave();
+    {
+        if (_suppressOutputListUpdate) return;
+        _preferredOutputId = (OutputCombo.SelectedItem as OutputDeviceOption)?.Id;
+        ScheduleSave();
+    }
 
     private void ToggleRunButton_Click(object sender, RoutedEventArgs e)
     {
@@ -377,7 +540,8 @@ public partial class MainWindow : Window
     {
         if (_running) return;
 
-        if (OutputCombo.SelectedItem is not MMDevice output)
+        if (OutputCombo.SelectedItem is not OutputDeviceOption choice ||
+            !_devicesById.TryGetValue(choice.Id, out var output))
         {
             StatusText.Text = "Select an output device.";
             return;
@@ -419,7 +583,7 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                warnings.Add($"\"{row.Name}\" could not be opened: {ex.Message}");
+                warnings.Add($"\"{row.DisplayName}\" could not be opened: {ex.Message}");
             }
         }
 
@@ -435,7 +599,7 @@ public partial class MainWindow : Window
             engine.MasterVolume = (float)(MasterSlider.Value / 100.0);
             engine.ChannelFailed += row => Dispatcher.BeginInvoke(() =>
             {
-                StatusText.Text = $"{StatusText.Text} Device \"{row.Name}\" disconnected.";
+                StatusText.Text = $"{StatusText.Text} Device \"{row.DisplayName}\" disconnected.";
             });
             engine.Start();
 
@@ -445,7 +609,7 @@ public partial class MainWindow : Window
                 row.SetLevelRaw(0);
             SetRunButton(true);
             _monitorTimer.Start();
-            StatusText.Text = $"Mixing running: {channels.Count} input(s) → \"{output.FriendlyName}\". {string.Join(" ", warnings)}";
+            StatusText.Text = $"Mixing running: {channels.Count} input(s) → \"{choice.Name}\". {string.Join(" ", warnings)}";
         }
         catch (Exception ex)
         {
@@ -491,7 +655,7 @@ public partial class MainWindow : Window
         if (!ReferenceEquals(e.OriginalSource, MainTabs))
             return;
 
-        if (MainTabs.SelectedIndex == 1)
+        if (ReferenceEquals(MainTabs.SelectedItem, AppsTab))
         {
             RefreshAppsTab();
             _appsRefreshTimer.Start();
@@ -633,9 +797,10 @@ public partial class MainWindow : Window
 
             foreach (var dev in _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
             {
-                string name = string.Equals(dev.ID, defaultId, StringComparison.OrdinalIgnoreCase)
-                    ? $"{dev.FriendlyName} (default)"
-                    : dev.FriendlyName;
+                var row = _allDevices.FirstOrDefault(r => r.Id == dev.ID);
+                string name = row != null && !string.IsNullOrWhiteSpace(row.Label) ? row.Label : dev.FriendlyName;
+                if (string.Equals(dev.ID, defaultId, StringComparison.OrdinalIgnoreCase))
+                    name += " (default)";
                 var option = new OutputDeviceOption(dev.ID, name);
                 byId[dev.ID] = option;
                 _appOutputDevices.Add(option);

@@ -7,21 +7,26 @@ public sealed class RowSettings
 {
     public RowSettings() { }
 
-    public RowSettings(string id, bool isEnabled, int volumePercent)
+    public RowSettings(string id, string name, bool isEnabled, int volumePercent, string label = "")
     {
         Id = id;
+        Name = name;
         IsEnabled = isEnabled;
         VolumePercent = volumePercent;
+        Label = label;
     }
 
     public string Id { get; set; } = "";
-    public bool IsEnabled { get; set; } = true;
+    public string Name { get; set; } = "";
+    public bool IsEnabled { get; set; }
     public int VolumePercent { get; set; } = 100;
+    public string Label { get; set; } = "";
 }
 
 public sealed class AppSettings
 {
     public string? OutputDeviceId { get; set; }
+    public string? OutputDeviceName { get; set; }
     public int MasterVolume { get; set; } = 100;
     public bool PlaybackExpanded { get; set; } = true;
     public bool CaptureExpanded { get; set; } = true;
@@ -35,13 +40,17 @@ public sealed class AppSettings
 
 public static class SettingsStore
 {
-    private static string FilePath => Path.Combine(
+    private static string FilePath => Path.Combine(AppContext.BaseDirectory, "settings.json");
+
+    private static string LegacyFilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AudioMixer", "settings.json");
 
     public static AppSettings Load()
     {
         try
         {
+            if (!File.Exists(FilePath) && File.Exists(LegacyFilePath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(LegacyFilePath)) ?? new AppSettings();
             if (!File.Exists(FilePath)) return new AppSettings();
             var json = File.ReadAllText(FilePath);
             return JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();

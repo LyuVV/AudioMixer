@@ -11,20 +11,39 @@ using NAudio.CoreAudioApi;
 
 namespace AudioMixer;
 
-public sealed class OutputDeviceOption
+public sealed class OutputDeviceOption : INotifyPropertyChanged
 {
+    private string _name;
+
     public static OutputDeviceOption SystemDefault { get; } = new("", "System default");
 
     public OutputDeviceOption(string id, string name)
     {
         Id = id;
-        Name = name;
+        _name = name;
     }
 
     public string Id { get; }
-    public string Name { get; }
+
+    public string Name
+    {
+        get => _name;
+        private set
+        {
+            if (_name == value) return;
+            _name = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public void SetName(string name) => Name = name;
 
     public override string ToString() => Name;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void OnPropertyChanged([CallerMemberName] string? name = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
 public sealed class AppSessionRow : INotifyPropertyChanged

@@ -13,7 +13,11 @@ Example use case: audio from a monitor's speakers and desktop speakers is mixed 
 - Live peak-level meters for every input and the master bus
 - Choppy-output diagnostics: output underrun counter and per-input gap counters
 - Automatic resampling of every input to the output device's format (Media Foundation)
-- Dark theme, persistence of all settings (`%APPDATA%\AudioMixer\settings.json`): output device, volumes, enabled inputs, window geometry
+- Custom labels for devices (default: device name), shown in the mixer, output dropdown and per-app routing list
+- Checkboxes on both the Mixer and Devices tabs; devices used as inputs are automatically hidden from "Output (play to)" to prevent feedback loops
+- Drag-and-drop device reordering in the Mixer and Devices lists; the device GUID is shown on the Devices tab with a copy button
+- Dark theme, persistence of all settings (`settings.json` next to the executable): output device, volumes, input selection, labels, device order, window geometry
+- Settings are matched by device name if the device GUID changes after a reboot
 
 ## Requirements
 
@@ -41,8 +45,8 @@ The executable is produced at `src\AudioMixer\bin\Release\net10.0-windows\AudioM
 
 ## How to use
 
-1. Pick the output device in the top dropdown ("Output (play to)").
-2. Check the input devices you want to mix. Devices listed as `(speaker / loopback)` capture whatever that device is currently playing; devices listed as `(microphone / input)` capture microphones and line inputs.
+1. Open the **Devices** tab to set custom labels (pre-filled with the device name), check the devices you want to use as inputs, see their GUIDs and drag the ⠿ handle to reorder them. Checked playback devices disappear from "Output (play to)"; unchecking them adds them back. On first launch nothing is checked; later launches restore your selection and order.
+2. On the **Mixer** tab, check inputs (same flag as on the Devices tab), drag the ⠿ handle to reorder and pick the output device in the top dropdown ("Output (play to)"). Playback devices capture whatever they are currently playing; microphones and line inputs are captured directly.
 3. Adjust per-input volumes (and the master volume).
 4. Press **Start** — the button switches to **Stop** while mixing.
 5. The "Output underruns / Input gaps" counter in the bottom-right corner shows transport health: a slowly growing underrun count or per-input gap counts indicates a source or device that cannot keep up.
@@ -57,6 +61,6 @@ The executable is produced at `src\AudioMixer\bin\Release\net10.0-windows\AudioM
 ## Notes & limitations
 
 - Real-time mixing latency is roughly 100–250 ms.
-- Do not select the same device as both an input and the output — this creates a feedback loop (the app warns about it).
+- A device checked as an input cannot be picked as the output — it is hidden from "Output (play to)" to avoid a feedback loop.
 - If you can hear the source devices directly while mixing, the direct sound and its delayed copy will overlap (comb/flanger effect). Mute the source speakers if you want to hear only the mix.
 - Windows audio enhancements on capture devices can add jitter; disable them in *Sound settings → Device properties → Enhancements* if gaps appear.

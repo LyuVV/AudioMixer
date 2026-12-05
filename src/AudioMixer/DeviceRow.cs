@@ -5,14 +5,16 @@ namespace AudioMixer;
 
 public sealed class DeviceRow : INotifyPropertyChanged
 {
-    private bool _isEnabled = true;
+    private bool _isEnabled;
     private int _volumePercent = 100;
     private string _formatInfo = "";
+    private string _label = "";
 
     public DeviceRow(string id, string name, bool isRender)
     {
         Id = id;
         Name = name;
+        Label = name;
         IsRender = isRender;
     }
 
@@ -20,6 +22,21 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public string Name { get; }
     public bool IsRender { get; }
     public bool IsLoopback => IsRender;
+
+    public string DisplayName => string.IsNullOrWhiteSpace(Label) ? Name : Label;
+
+    public string Label
+    {
+        get => _label;
+        set
+        {
+            if (_label == value) return;
+            _label = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DisplayName));
+            OnPropertyChanged(nameof(Tooltip));
+        }
+    }
 
     public long StarvedBlocks;
 
@@ -37,7 +54,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
         set { _formatInfo = value; OnPropertyChanged(); OnPropertyChanged(nameof(Tooltip)); }
     }
 
-    public string Tooltip => string.IsNullOrEmpty(FormatInfo) ? Name : $"{Name}\nCapture format: {FormatInfo}";
+    public string Tooltip => string.IsNullOrEmpty(FormatInfo) ? DisplayName : $"{DisplayName}\nCapture format: {FormatInfo}";
 
     public bool IsEnabled
     {

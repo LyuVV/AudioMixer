@@ -13,31 +13,80 @@
 
         <DataTemplate x:Key="DeviceRowTemplate">
             <Border BorderBrush="#26262D" BorderThickness="0,0,0,1" Padding="2,6,2,8">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <Grid>
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="150"/>
                         <ColumnDefinition Width="44"/>
                         <ColumnDefinition Width="70"/>
                     </Grid.ColumnDefinitions>
-                    <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Center"/>
-                    <StackPanel Grid.Column="1" Margin="10,0,6,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontSize="13"
+                    <TextBlock Text="⠿" Tag="DragHandle" Cursor="SizeAll" FontSize="15"
+                               Foreground="{StaticResource DimTextBrush}" VerticalAlignment="Center"
+                               Margin="0,0,8,0" ToolTip="Drag to reorder"/>
+                    <CheckBox Grid.Column="1" IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Center"
+                              Margin="0,0,8,0" ToolTip="Use as input - hides this device from Output (play to)"/>
+                    <StackPanel Grid.Column="2" Margin="0,0,6,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" FontSize="13"
                                    Foreground="{StaticResource TextBrush}"
                                    ToolTip="{Binding Tooltip}"/>
                         <TextBlock Text="{Binding FormatInfo}" Foreground="{StaticResource DimTextBrush}" FontSize="10.5"
                                    Margin="0,1,0,0"/>
                     </StackPanel>
-                    <Slider Grid.Column="2" Minimum="0" Maximum="100"
+                    <Slider Grid.Column="3" Minimum="0" Maximum="100"
                             Value="{Binding VolumePercent, Mode=TwoWay}" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="3" Text="{Binding VolumePercent}" VerticalAlignment="Center"
+                    <TextBlock Grid.Column="4" Text="{Binding VolumePercent}" VerticalAlignment="Center"
                                TextAlignment="Right" FontSize="12" Foreground="{StaticResource DimTextBrush}"/>
-                    <Border Grid.Column="4" Height="8" CornerRadius="3" Background="{StaticResource TrackBrush}"
+                    <Border Grid.Column="5" Height="8" CornerRadius="3" Background="{StaticResource TrackBrush}"
                             VerticalAlignment="Center">
                         <Border CornerRadius="3" Background="{StaticResource MeterBrush}" HorizontalAlignment="Left"
                                 Width="{Binding Level, Converter={StaticResource MeterWidth}, ConverterParameter=70}"/>
                     </Border>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="DeviceEditRowTemplate">
+            <Border BorderBrush="#26262D" BorderThickness="0,0,0,1" Padding="4,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="260"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="⠿" Tag="DragHandle" Cursor="SizeAll" FontSize="15"
+                               Foreground="{StaticResource DimTextBrush}" VerticalAlignment="Center"
+                               Margin="0,0,10,0" ToolTip="Drag to reorder"/>
+                    <CheckBox Grid.Column="1" IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Center"
+                              Margin="0,0,12,0" ToolTip="Use as input - hides this device from Output (play to)"/>
+                    <TextBox Grid.Column="2" VerticalAlignment="Center"
+                             Text="{Binding Label, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             Tag="Custom label (optional)"
+                             ToolTip="Custom label shown instead of the device name"/>
+                    <StackPanel Grid.Column="3" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="13"
+                                   Foreground="{StaticResource TextBrush}" ToolTip="{Binding Name}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                            <TextBlock Text="ID: " Foreground="{StaticResource DimTextBrush}" FontSize="10"/>
+                            <TextBlock Text="{Binding Id}" Foreground="{StaticResource DimTextBrush}" FontSize="10"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Id}"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <Button Grid.Column="4" Content="📋" Margin="10,0,0,0" Padding="8,4" FontSize="12"
+                            Click="CopyDeviceId_Click" CommandParameter="{Binding Id}"
+                            ToolTip="Copy device GUID"/>
                 </Grid>
             </Border>
         </DataTemplate>
@@ -75,7 +124,7 @@
     </Window.Resources>
 
     <TabControl x:Name="MainTabs" SelectionChanged="MainTabs_SelectionChanged">
-        <TabItem>
+        <TabItem x:Name="MixerTab">
             <TabItem.Header>
                 <TextBlock Style="{StaticResource TabHeaderText}" Text="Mixer"/>
             </TabItem.Header>
@@ -100,7 +149,7 @@
             </Grid.ColumnDefinitions>
             <TextBlock Text="Output (play to):" VerticalAlignment="Center" Margin="0,0,12,0" FontSize="13"
                        Foreground="{StaticResource TextBrush}"/>
-            <ComboBox x:Name="OutputCombo" Grid.Column="1" DisplayMemberPath="FriendlyName"
+            <ComboBox x:Name="OutputCombo" Grid.Column="1" DisplayMemberPath="Name"
                       VerticalAlignment="Center" SelectionChanged="OutputCombo_SelectionChanged"
                       Background="{StaticResource PanelBrush}" BorderBrush="#4A4A52"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="10,0,0,0">
@@ -161,7 +210,7 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <Border CornerRadius="1.5" Background="{StaticResource AccentBrush}" Height="15" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="1" Text="Playback devices (loopback)" Style="{StaticResource SectionHeader}" Margin="8,0,0,0"/>
+            <TextBlock Grid.Column="1" Text="Playback devices" Style="{StaticResource SectionHeader}" Margin="8,0,0,0"/>
             <TextBlock Grid.Column="2" Text="captures whatever the device is playing" Foreground="{StaticResource DimTextBrush}"
                        FontSize="11.5" Margin="12,0,0,0" VerticalAlignment="Center"/>
             <TextBlock x:Name="PlaybackChevron" Grid.Column="2" Text="&#x25BE;" Margin="10,0,0,0"
@@ -172,7 +221,8 @@
         <Border x:Name="PlaybackPanel" Grid.Row="4" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
                 BorderThickness="1" CornerRadius="8" Padding="10,6,10,4">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl x:Name="RenderList" ItemTemplate="{StaticResource DeviceRowTemplate}"/>
+                <ItemsControl x:Name="RenderList" ItemTemplate="{StaticResource DeviceRowTemplate}"
+                              local:DragReorderBehavior.IsEnabled="True"/>
             </ScrollViewer>
         </Border>
 
@@ -185,7 +235,7 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <Border CornerRadius="1.5" Background="{StaticResource AccentBrush}" Height="15" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="1" Text="Microphones and inputs (capture)" Style="{StaticResource SectionHeader}" Margin="8,0,0,0"/>
+            <TextBlock Grid.Column="1" Text="Microphones and inputs" Style="{StaticResource SectionHeader}" Margin="8,0,0,0"/>
             <TextBlock x:Name="CaptureChevron" Grid.Column="2" Text="&#x25BE;" Margin="10,0,0,0"
                        HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="10"
                        Foreground="{StaticResource DimTextBrush}"/>
@@ -194,7 +244,8 @@
         <Border x:Name="CapturePanel" Grid.Row="6" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
                 BorderThickness="1" CornerRadius="8" Padding="10,6,10,4">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl x:Name="CaptureList" ItemTemplate="{StaticResource DeviceRowTemplate}"/>
+                <ItemsControl x:Name="CaptureList" ItemTemplate="{StaticResource DeviceRowTemplate}"
+                              local:DragReorderBehavior.IsEnabled="True"/>
             </ScrollViewer>
         </Border>
 
@@ -215,11 +266,35 @@
 
         <TextBlock Grid.Row="8" Margin="0,10,0,0" Foreground="{StaticResource DimTextBrush}" FontSize="11"
                    TextWrapping="Wrap"
-                   Text="Real-time mixing (latency &#x2248; 100-250 ms). A &quot;speaker / loopback&quot; input captures whatever that device is playing; do not pick the same device as both input and output - feedback will occur. Settings are saved automatically."/>
+                   Text="Real-time mixing (latency &#x2248; 100-250 ms). A playback input captures whatever that device is playing; input devices are hidden from Output (play to) to prevent feedback. Select inputs and set device labels on the Devices tab. Settings are saved automatically."/>
             </Grid>
         </TabItem>
 
-        <TabItem>
+        <TabItem x:Name="DevicesTab">
+            <TabItem.Header>
+                <TextBlock Style="{StaticResource TabHeaderText}" Text="Devices"/>
+            </TabItem.Header>
+            <Grid Margin="16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource TextBrush}"
+                           Text="Set a custom label for each device and check the devices you want to use as inputs. Checked playback devices are hidden from 'Output (play to)' to prevent feedback; uncheck them to add them back."/>
+                <Border Grid.Row="1" Margin="0,12,0,0" Background="{StaticResource PanelBrush}"
+                        BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,6,10,4">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl x:Name="DeviceEditList" ItemTemplate="{StaticResource DeviceEditRowTemplate}"
+                                      local:DragReorderBehavior.IsEnabled="True"/>
+                    </ScrollViewer>
+                </Border>
+                <TextBlock Grid.Row="2" Margin="0,8,0,0" Foreground="{StaticResource DimTextBrush}" FontSize="11"
+                           Text="Labels and selection are saved automatically."/>
+            </Grid>
+        </TabItem>
+
+        <TabItem x:Name="AppsTab">
             <TabItem.Header>
                 <TextBlock Style="{StaticResource TabHeaderText}" Text="Apps"/>
             </TabItem.Header>
