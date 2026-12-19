@@ -327,5 +327,93 @@
                 </Border>
             </Grid>
         </TabItem>
+
+        <TabItem x:Name="SettingsTab">
+            <TabItem.Header>
+                <TextBlock Style="{StaticResource TabHeaderText}" Text="Settings"/>
+            </TabItem.Header>
+            <Grid Margin="16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border CornerRadius="1.5" Background="{StaticResource AccentBrush}" Height="15" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Updates" Style="{StaticResource SectionHeader}" Margin="8,0,0,0"/>
+                </Grid>
+                <Border Grid.Row="1" Margin="0,10,0,0" Background="{StaticResource PanelBrush}"
+                        BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="180"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="Check for updates:" VerticalAlignment="Center" FontSize="13"
+                                   Foreground="{StaticResource TextBrush}"/>
+                        <ComboBox x:Name="UpdateModeCombo" Grid.Row="0" Grid.Column="1" Width="200"
+                                  HorizontalAlignment="Left" SelectionChanged="UpdateModeCombo_SelectionChanged"
+                                  ToolTip="When to check for new versions"/>
+                        <TextBlock Grid.Row="1" Text="Interval (minutes):" Margin="0,12,0,0" VerticalAlignment="Center"
+                                   FontSize="13" Foreground="{StaticResource TextBrush}"/>
+                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,12,0,0">
+                            <TextBox x:Name="UpdateIntervalBox" Width="110" Tag="60"
+                                     TextChanged="UpdateIntervalBox_TextChanged" LostFocus="UpdateIntervalBox_LostFocus"
+                                     ToolTip="Delay between automatic update checks in minutes (1-10080)"/>
+                            <TextBlock Text="minutes (1-10080)" Margin="8,0,0,0" VerticalAlignment="Center"
+                                       FontSize="11.5" Foreground="{StaticResource DimTextBrush}"/>
+                        </StackPanel>
+                        <TextBlock Grid.Row="2" Text="Download folder:" Margin="0,12,0,0" VerticalAlignment="Center"
+                                   FontSize="13" Foreground="{StaticResource TextBrush}"/>
+                        <Grid Grid.Row="2" Grid.Column="1" Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="UpdateDownloadFolderBox" Tag="Folder for downloaded updates"
+                                     TextChanged="UpdateDownloadFolderBox_TextChanged"
+                                     LostFocus="UpdateDownloadFolderBox_LostFocus"
+                                     ToolTip="Folder where update packages are downloaded"/>
+                            <Button Grid.Column="1" Content="📁" Margin="8,0,0,0" Padding="10,6" FontSize="13"
+                                    Click="UpdateDownloadFolderBrowse_Click"
+                                    ToolTip="Choose download folder"
+                                    AutomationProperties.Name="Choose download folder"/>
+                        </Grid>
+                        <CheckBox x:Name="UpdateNotifyCheckBox" Grid.Row="3" Grid.ColumnSpan="2" Margin="0,14,0,0"
+                                  Content="Notify about new versions" Checked="UpdateNotifyCheckBox_CheckedChanged"
+                                  Unchecked="UpdateNotifyCheckBox_CheckedChanged"
+                                  ToolTip="Show a Windows desktop notification when a new version is available"/>
+                        <StackPanel Grid.Row="4" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,16,0,0">
+                            <Button x:Name="UpdateCheckButton" Content="Check now" Click="UpdateCheckButton_Click"
+                                    ToolTip="Check for a new version now"/>
+                            <Button x:Name="UpdateInstallButton" Content="Download and install" Margin="8,0,0,0"
+                                    Click="UpdateInstallButton_Click" IsEnabled="False"
+                                    ToolTip="Download the new version to the download folder, install it and restart the application"/>
+                            <TextBlock x:Name="UpdateVersionText" Margin="14,0,0,0" VerticalAlignment="Center"
+                                       FontSize="12" Foreground="{StaticResource DimTextBrush}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="UpdateStatusText" Grid.Row="5" Grid.ColumnSpan="2" Margin="0,12,0,0"
+                                   TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource DimTextBrush}"
+                                   Text="Updates have not been checked yet."/>
+                        <TextBlock Grid.Row="6" Grid.ColumnSpan="2" Margin="0,10,0,0" TextWrapping="Wrap" FontSize="11"
+                                   Foreground="{StaticResource DimTextBrush}"
+                                   Text="Checks are performed against GitHub Releases of the application repository. Downloaded updates are saved to the folder above, installed after the application closes, and the application then restarts. Preferences are saved in settings.json."/>
+                    </Grid>
+                </Border>
+            </Grid>
+        </TabItem>
     </TabControl>
 </Window>

@@ -1,7 +1,15 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AudioMixer;
+
+public enum UpdateCheckMode
+{
+    Manual,
+    OnStartup,
+    Interval
+}
 
 public sealed class RowSettings
 {
@@ -36,10 +44,21 @@ public sealed class AppSettings
     public double? Width { get; set; }
     public double? Height { get; set; }
     public string? WindowState { get; set; }
+    public UpdateCheckMode UpdateCheckMode { get; set; } = UpdateCheckMode.OnStartup;
+    public int UpdateCheckIntervalMinutes { get; set; } = 60;
+    public bool UpdateNotifications { get; set; } = true;
+    public string LastNotifiedUpdate { get; set; } = "";
+    public string UpdateDownloadFolder { get; set; } = "";
 }
 
 public static class SettingsStore
 {
+    private static readonly JsonSerializerOptions SerializerOptions = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     private static string FilePath => Path.Combine(AppContext.BaseDirectory, "settings.json");
 
     private static string LegacyFilePath => Path.Combine(
@@ -50,10 +69,10 @@ public static class SettingsStore
         try
         {
             if (!File.Exists(FilePath) && File.Exists(LegacyFilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(LegacyFilePath)) ?? new AppSettings();
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(LegacyFilePath), SerializerOptions) ?? new AppSettings();
             if (!File.Exists(FilePath)) return new AppSettings();
             var json = File.ReadAllText(FilePath);
-            return JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+            return JsonSerializer.Deserialize<AppSettings>(json, SerializerOptions) ?? new AppSettings();
         }
         catch
         {
@@ -66,7 +85,7 @@ public static class SettingsStore
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(settings, SerializerOptions));
         }
         catch
         {
